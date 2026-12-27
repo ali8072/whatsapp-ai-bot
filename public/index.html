@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>پنل ربات هوشمند واتساپ</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #22c55e;
+      --primary-hover: #16a34a;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --info: #38bdf8;
+    }
+    * { box-sizing: border-box; font-family: Tahoma, system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px 0;
+      font-size: 1.05rem;
+      color: var(--info);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: bold;
+    }
+    .badge-ok { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
+    .badge-warn { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .badge-err { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 8px 0 4px; }
+    input, select, textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+    button {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.88rem;
+      font-weight: bold;
+      color: #fff;
+      background: var(--primary);
+      margin-top: 10px;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.secondary { background: #475569; }
+    button.danger { background: var(--danger); }
+    button.warn { background: var(--warn); color: #000; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .qr-box {
+      text-align: center;
+      background: #fff;
+      padding: 12px;
+      border-radius: 10px;
+      margin: 10px auto;
+      width: fit-content;
+    }
+    .qr-box img { display: block; width: 220px; height: 220px; }
+    a { color: var(--info); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: right; }
+    th { color: var(--muted); }
+    .logs {
+      max-height: 280px;
+      overflow-y: auto;
+      background: #0b1120;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+    }
+    .log-item { padding: 4px 0; border-bottom: 1px dashed #1e293b; }
+    .muted { color: var(--muted); font-size: 0.8rem; }
+    .provider-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>ربات هوشمند واتساپ (دوست و همراه)</h1>
+        <span class="muted">مدیریت اتصال، API های رایگان، شخصیت و مخاطبین</span>
+      </div>
+      <div class="row">
+        <span id="waBadge" class="badge badge-warn">در حال بررسی...</span>
+        <button id="pauseBtn" class="warn" onclick="togglePause()">توقف موقت ربات</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- WhatsApp Connection -->
+      <div class="card">
+        <h2>۱. اتصال واتساپ</h2>
+        <div id="waInfo" class="muted">در حال بارگذاری...</div>
+        <div id="qrContainer" class="qr-box" style="display:none;">
+          <img id="qrImg" alt="WhatsApp QR" />
+        </div>
+        <div class="row">
+          <button class="secondary" onclick="restartWA()">راه‌اندازی مجدد اتصال</button>
+          <button class="danger" onclick="logoutWA()">خروج و اسکن مجدد QR</button>
+        </div>
+      </div>
+
+      <!-- Free API Keys -->
+      <div class="card">
+        <h2>۲. کلیدهای API رایگان (حداقل یکی را وارد کنید)</h2>
+        <p class="muted">ربات به ترتیب از کلیدهای فعال استفاده می‌کند و در صورت محدودیت خودکار به بعدی می‌رود.</p>
+
+        <div class="provider-row">
+          <label>Google Gemini (<a href="https://aistudio.google.com/apikey" target="_blank">دریافت رایگان</a>)</label>
+          <span id="status-gemini" class="muted"></span>
+        </div>
+        <input id="key-gemini" type="password" placeholder="AIza..." />
+
+        <div class="provider-row">
+          <label>Groq (<a href="https://console.groq.com/keys" target="_blank">دریافت رایگان</a>)</label>
+          <span id="status-groq" class="muted"></span>
+        </div>
+        <input id="key-groq" type="password" placeholder="gsk_..." />
+
+        <div class="provider-row">
+          <label>OpenRouter (<a href="https://openrouter.ai/keys" target="_blank">دریافت رایگان</a>)</label>
+          <span id="status-openrouter" class="muted"></span>
+        </div>
+        <input id="key-openrouter" type="password" placeholder="sk-or-..." />
+
+        <div class="provider-row">
+          <label>Mistral AI (<a href="https://console.mistral.ai/api-keys" target="_blank">دریافت رایگان</a>)</label>
+          <span id="status-mistral" class="muted"></span>
+        </div>
+        <input id="key-mistral" type="password" placeholder="..." />
+
+        <div class="provider-row">
+          <label>Cerebras (<a href="https://cloud.cerebras.ai/" target="_blank">دریافت رایگان</a>)</label>
+          <span id="status-cerebras" class="muted"></span>
+        </div>
+        <input id="key-cerebras" type="password" placeholder="csk-..." />
+
+        <div class="row">
+          <button onclick="saveKeys()">ذخیره کلیدها</button>
+          <button class="secondary" onclick="testLLM()">تست هوش مصنوعی</button>
+        </div>
+        <div id="testResult" class="muted" style="margin-top:8px;"></div>
+      </div>
+
+      <!-- Bot Settings -->
+      <div class="card">
+        <h2>۳. تنظیمات شخصیت و فیلتر</h2>
+        <label>نام ربات</label>
+        <input id="botName" />
+        <label>سن</label>
+        <input id="botAge" />
+        <label>توضیح کوتاه شخصیت</label>
+        <input id="botBio" />
+        <label>حالت پیش‌فرض رابطه برای مخاطبین جدید</label>
+        <select id="defaultRelationshipMode">
+          <option value="friendly">دوستانه (Friendly)</option>
+          <option value="close_friend">دوست خیلی صمیمی (Close Friend)</option>
+          <option value="romantic">دوست‌دختر / رمانتیک (Romantic)</option>
+        </select>
+        <label>فیلتر پاسخ‌دهی</label>
+        <select id="filterMode">
+          <option value="whitelist">فقط مخاطبین تایید شده در لیست پایین (پیشنهادی)</option>
+          <option value="all_private">همه چت‌های خصوصی (به جز بلاک شده‌ها)</option>
+          <option value="blacklist">همه به جز بلاک شده‌ها</option>
+        </select>
+        <button onclick="saveSettings()">ذخیره تنظیمات</button>
+      </div>
+    </div>
+
+    <!-- Contacts -->
+    <div class="card" style="margin-bottom: 20px;">
+      <h2>۴. مدیریت مخاطبین و سطح رابطه</h2>
+      <p class="muted">هر کس پیام بدهد اینجا اضافه می‌شود. در حالت Whitelist باید تیک «مجاز» را بزنید تا ربات به او جواب دهد.</p>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>نام / شماره</th>
+              <th>تعداد پیام</th>
+              <th>مجاز (Whitelist)</th>
+              <th>بلاک</th>
+              <th>حالت رابطه</th>
+              <th>عملیات</th>
+            </tr>
+          </thead>
+          <tbody id="contactsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Logs -->
+    <div class="card">
+      <h2>۵. گزارش زنده پیام‌ها و سیستم</h2>
+      <div id="logsBox" class="logs"></div>
+    </div>
+  </div>
+
+  <script>
+    let currentPaused = false;
+    let settingsLoaded = false;
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+
+        // WhatsApp badge & QR
+        const badge = document.getElementById('waBadge');
+        const info = document.getElementById('waInfo');
+        const qrBox = document.getElementById('qrContainer');
+        const qrImg = document.getElementById('qrImg');
+
+        const wa = data.whatsapp;
+        if (wa.status === 'connected') {
+          badge.className = 'badge badge-ok';
+          badge.textContent = 'متصل به واتساپ';
+          info.textContent = `متصل با اکانت: ${wa.user?.name || wa.user?.id || ''}`;
+          qrBox.style.display = 'none';
+        } else if (wa.status === 'qr' && wa.qrDataUrl) {
+          badge.className = 'badge badge-warn';
+          badge.textContent = 'منتظر اسکن QR';
+          info.textContent = 'در واتساپ گوشی وارد Linked Devices شوید و کد زیر را اسکن کنید:';
+          qrImg.src = wa.qrDataUrl;
+          qrBox.style.display = 'block';
+        } else if (wa.status === 'connecting') {
+          badge.className = 'badge badge-warn';
+          badge.textContent = 'در حال اتصال...';
+          info.textContent = 'در حال برقراری ارتباط با سرور واتساپ...';
+          qrBox.style.display = 'none';
+        } else {
+          badge.className = 'badge badge-err';
+          badge.textContent = 'قطع شده';
+          info.textContent = wa.lastError || 'اتصال برقرار نیست.';
+          qrBox.style.display = 'none';
+        }
+
+        // Pause button
+        currentPaused = data.paused;
+        const pauseBtn = document.getElementById('pauseBtn');
+        pauseBtn.textContent = currentPaused ? 'ادامه فعالیت ربات' : 'توقف موقت ربات';
+        pauseBtn.className = currentPaused ? '' : 'warn';
+
+        // Provider status
+        const ks = data.providers.keysStatus;
+        for (const p of ['gemini', 'groq', 'openrouter', 'mistral', 'cerebras']) {
+          const el = document.getElementById(`status-${p}`);
+          el.textContent = ks[p].configured ? `فعال (${ks[p].masked})` : 'تنظیم نشده';
+          el.style.color = ks[p].configured ? '#4ade80' : '#94a3b8';
+        }
+
+        // Load settings into inputs once
+        if (!settingsLoaded) {
+          document.getElementById('botName').value = data.config.botName;
+          document.getElementById('botAge').value = data.config.botAge;
+          document.getElementById('botBio').value = data.config.botBio;
+          document.getElementById('defaultRelationshipMode').value = data.config.defaultRelationshipMode;
+          document.getElementById('filterMode').value = data.config.filterMode;
+          settingsLoaded = true;
+        }
+
+        // Contacts
+        const tbody = document.getElementById('contactsBody');
+        tbody.innerHTML = data.contacts.length === 0
+          ? '<tr><td colspan="6" class="muted">هنوز پیامی دریافت نشده است.</td></tr>'
+          : data.contacts.map(c => `
+            <tr>
+              <td><strong>${escapeHtml(c.name)}</strong><br><span class="muted">${escapeHtml(c.phone)}</span></td>
+              <td>${c.messageCount || 0}</td>
+              <td><input type="checkbox" style="width:auto" ${c.allowed ? 'checked' : ''} onchange="updateContact('${encodeURIComponent(c.jid)}', { allowed: this.checked })" /></td>
+              <td><input type="checkbox" style="width:auto" ${c.blocked ? 'checked' : ''} onchange="updateContact('${encodeURIComponent(c.jid)}', { blocked: this.checked })" /></td>
+              <td>
+                <select onchange="updateContact('${encodeURIComponent(c.jid)}', { relationshipMode: this.value })">
+                  <option value="friendly" ${c.relationshipMode === 'friendly' ? 'selected' : ''}>دوستانه</option>
+                  <option value="close_friend" ${c.relationshipMode === 'close_friend' ? 'selected' : ''}>صمیمی</option>
+                  <option value="romantic" ${c.relationshipMode === 'romantic' ? 'selected' : ''}>دوست‌دختر</option>
+                </select>
+              </td>
+              <td>
+                <button class="secondary" style="margin:0;padding:4px 8px;font-size:0.75rem" onclick="clearMemory('${encodeURIComponent(c.jid)}')">پاک کردن حافظه</button>
+              </td>
+            </tr>
+          `).join('');
+
+        // Logs
+        const logsBox = document.getElementById('logsBox');
+        logsBox.innerHTML = data.logs.map(l => {
+          const t = new Date(l.time).toLocaleTimeString('fa-IR');
+          const color = l.level === 'error' ? '#f87171' : l.level === 'warn' ? '#fbbf24' : l.level === 'msg_out' ? '#4ade80' : '#e2e8f0';
+          return `<div class="log-item" style="color:${color}">[${t}] ${escapeHtml(l.message)}</div>`;
+        }).join('');
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    async function togglePause() {
+      await fetch('/api/pause', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused: !currentPaused })
+      });
+      fetchStatus();
+    }
+
+    async function saveKeys() {
+      const payload = {
+        gemini: document.getElementById('key-gemini').value.trim(),
+        groq: document.getElementById('key-groq').value.trim(),
+        openrouter: document.getElementById('key-openrouter').value.trim(),
+        mistral: document.getElementById('key-mistral').value.trim(),
+        cerebras: document.getElementById('key-cerebras').value.trim(),
+      };
+      const res = await fetch('/api/keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      document.getElementById('testResult').textContent = `کلیدها ذخیره شدند. سرویس‌های فعال: ${data.activeProviders.join('، ') || 'هیچکدام'}`;
+      fetchStatus();
+    }
+
+    async function testLLM() {
+      const out = document.getElementById('testResult');
+      out.textContent = 'در حال تست...';
+      const res = await fetch('/api/test-llm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await res.json();
+      if (data.ok) {
+        out.style.color = '#4ade80';
+        out.textContent = `موفق (${data.provider} / ${data.model}): ${data.reply}`;
+      } else {
+        out.style.color = '#f87171';
+        out.textContent = `خطا: ${data.error}`;
+      }
+    }
+
+    async function saveSettings() {
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          botName: document.getElementById('botName').value,
+          botAge: document.getElementById('botAge').value,
+          botBio: document.getElementById('botBio').value,
+          defaultRelationshipMode: document.getElementById('defaultRelationshipMode').value,
+          filterMode: document.getElementById('filterMode').value,
+        })
+      });
+      alert('تنظیمات ذخیره شد.');
+    }
+
+    async function updateContact(encodedJid, patch) {
+      await fetch(`/api/contacts/${encodedJid}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      });
+      fetchStatus();
+    }
+
+    async function clearMemory(encodedJid) {
+      await fetch(`/api/contacts/${encodedJid}/memory`, { method: 'DELETE' });
+      alert('حافظه چت این مخاطب پاک شد.');
+    }
+
+    async function restartWA() {
+      await fetch('/api/whatsapp/restart', { method: 'POST' });
+      fetchStatus();
+    }
+
+    async function logoutWA() {
+      if (!confirm('مطمئنید می‌خواهید سشن فعلی پاک شود و QR جدید بسازد؟')) return;
+      await fetch('/api/whatsapp/logout', { method: 'POST' });
+      fetchStatus();
+    }
+
+    fetchStatus();
+    setInterval(fetchStatus, 3000);
+  </script>
+</body>
+</html>
