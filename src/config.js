@@ -25,7 +25,7 @@ export function getConfig() {
     typingDelayMs: parseInt(process.env.TYPING_DELAY_MS || '1800', 10),
     keys: {
       gemini: process.env.GEMINI_API_KEY || '',
-      geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+      geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
       groq: process.env.GROQ_API_KEY || '',
       groqModel: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
       openrouter: process.env.OPENROUTER_API_KEY || '',
