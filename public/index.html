@@ -205,6 +205,7 @@
         <input id="botBio" />
         <label>حالت پیش‌فرض رابطه برای مخاطبین جدید</label>
         <select id="defaultRelationshipMode">
+          <option value="auto">خودکار (۱ تا ۲۵ دوستانه، بعد ۲۵ صمیمی/رمانتیک)</option>
           <option value="friendly">دوستانه (Friendly)</option>
           <option value="close_friend">دوست خیلی صمیمی (Close Friend)</option>
           <option value="romantic">دوست‌دختر / رمانتیک (Romantic)</option>
@@ -322,6 +323,7 @@
               <td><input type="checkbox" style="width:auto" ${c.blocked ? 'checked' : ''} onchange="updateContact('${encodeURIComponent(c.jid)}', { blocked: this.checked })" /></td>
               <td>
                 <select onchange="updateContact('${encodeURIComponent(c.jid)}', { relationshipMode: this.value })">
+                  <option value="auto" ${c.relationshipMode === 'auto' ? 'selected' : ''}>خودکار (تدریجی)</option>
                   <option value="friendly" ${c.relationshipMode === 'friendly' ? 'selected' : ''}>دوستانه</option>
                   <option value="close_friend" ${c.relationshipMode === 'close_friend' ? 'selected' : ''}>صمیمی</option>
                   <option value="romantic" ${c.relationshipMode === 'romantic' ? 'selected' : ''}>دوست‌دختر</option>

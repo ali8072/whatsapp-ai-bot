@@ -15,10 +15,10 @@ dotenv.config({ path: ENV_PATH });
 export function getConfig() {
   return {
     port: parseInt(process.env.PORT || '3000', 10),
-    botName: process.env.BOT_NAME || 'سارا',
-    botAge: process.env.BOT_AGE || '23',
-    botBio: process.env.BOT_BIO || 'دختر پرانرژی، شوخ‌طبع، مهربون و پایه چت',
-    defaultRelationshipMode: process.env.DEFAULT_RELATIONSHIP_MODE || 'friendly',
+    botName: process.env.BOT_NAME || 'Maya',
+    botAge: process.env.BOT_AGE || '20',
+    botBio: process.env.BOT_BIO || '20-year-old American college student from Austin, Texas',
+    defaultRelationshipMode: process.env.DEFAULT_RELATIONSHIP_MODE || 'auto',
     filterMode: process.env.FILTER_MODE || 'whitelist',
     replyToGroups: process.env.REPLY_TO_GROUPS === 'true',
     maxHistoryMessages: parseInt(process.env.MAX_HISTORY_MESSAGES || '20', 10),

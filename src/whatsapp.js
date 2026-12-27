@@ -17,6 +17,8 @@ import {
   appendMessage,
   addLog,
   isBotPaused,
+  setContactRuntime,
+  getFollowUpDueContacts,
 } from './memory.js';
 import { buildSystemPrompt } from './persona.js';
 import { generateReply } from './llm.js';
@@ -31,6 +33,7 @@ let state = {
   lastError: null,
 };
 let reconnectTimer = null;
+let followUpInterval = null;
 const processingJids = new Set();
 
 export function getWhatsAppStatus() {
@@ -60,10 +63,123 @@ function shouldReplyToContact(contact, isGroup) {
   return true;
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Computes human-like response delay (ms) and updates anti-pattern state:
+ * - New contact (first message): 20,000 ms (20s)
+ * - Normal messages: 3,000–10,000 ms based on reply length
+ * - If 5 consecutive delays are within 1.5s (1,500 ms) of each other,
+ *   the next 5 messages use completely random delays in [3000, 10000] ms.
+ */
+function computeHumanDelay(contact, replyText, isNewContact) {
+  if (isNewContact) {
+    return { delayMs: 20000, modeLabel: 'اولین پیام مخاطب جدید (۲۰ ثانیه)' };
+  }
+
+  let delayMs;
+  let randomModeRemaining = contact.randomModeRemaining || 0;
+  let recentDelays = Array.isArray(contact.recentDelays) ? [...contact.recentDelays] : [];
+  let modeLabel;
+
+  if (randomModeRemaining > 0) {
+    delayMs = Math.round(3000 + Math.random() * 7000);
+    randomModeRemaining -= 1;
+    modeLabel = `تصادفی ضدالگو (${(delayMs / 1000).toFixed(1)}s)`;
+  } else {
+    const len = (replyText || '').length;
+    const base = 3000 + Math.min(7000, Math.round(len * 45));
+    const jitter = Math.round((Math.random() - 0.5) * 800);
+    delayMs = Math.max(3000, Math.min(10000, base + jitter));
+    modeLabel = `بر اساس طول پیام (${(delayMs / 1000).toFixed(1)}s)`;
+
+    recentDelays.push(delayMs);
+    if (recentDelays.length > 5) {
+      recentDelays = recentDelays.slice(-5);
+    }
+
+    if (recentDelays.length === 5) {
+      const spread = Math.max(...recentDelays) - Math.min(...recentDelays);
+      if (spread <= 1500) {
+        randomModeRemaining = 5;
+        recentDelays = [];
+        addLog('info', `تشخیص ۵ تاخیر نزدیک به هم برای ${contact.name}؛ ۵ پیام بعدی کاملاً رندوم می‌شوند.`, {
+          jid: contact.jid,
+        });
+      }
+    }
+  }
+
+  setContactRuntime(contact.jid, {
+    recentDelays,
+    randomModeRemaining,
+  });
+
+  return { delayMs, modeLabel };
+}
+
+async function waitWithHumanTyping(jid, totalDelayMs) {
+  const typingDuration = Math.min(totalDelayMs, Math.round(2500 + Math.random() * 1500));
+  const readPause = Math.max(0, totalDelayMs - typingDuration);
+
+  if (readPause > 0) {
+    await sleep(readPause);
+  }
+  await sock.sendPresenceUpdate('composing', jid);
+  await sleep(typingDuration);
+}
+
+async function checkFollowUps() {
+  if (!sock || state.status !== 'connected' || isBotPaused()) return;
+  const dueContacts = getFollowUpDueContacts();
+
+  for (const contact of dueContacts) {
+    if (processingJids.has(contact.jid)) continue;
+    processingJids.add(contact.jid);
+
+    try {
+      const history = getHistory(contact.jid);
+      const systemPrompt = buildSystemPrompt(contact, { isFollowUp: true });
+      const { reply, provider, model } = await generateReply(systemPrompt, [
+        ...history,
+        { role: 'user', content: '[System: 8-12 hours have passed since you said goodbye. Text them first to say you are back.]' },
+      ]);
+
+      const delayMs = Math.round(3000 + Math.random() * 4000);
+      await waitWithHumanTyping(contact.jid, delayMs);
+      await sock.sendMessage(contact.jid, { text: reply });
+      await sock.sendPresenceUpdate('paused', contact.jid);
+
+      appendMessage(contact.jid, 'assistant', reply);
+      setContactRuntime(contact.jid, {
+        cooldownUntil: null,
+        needsFollowUp: false,
+        sessionMessageCount: 0,
+      });
+
+      addLog('msg_out', `بازگشت مایا به ${contact.name} بعد از استراحت (${provider}/${model}): ${reply}`, {
+        jid: contact.jid,
+      });
+    } catch (err) {
+      addLog('error', `خطا در پیام بازگشت به ${contact.name}: ${err.message}`, {
+        jid: contact.jid,
+      });
+    } finally {
+      processingJids.delete(contact.jid);
+    }
+  }
+}
+
 export async function startWhatsApp() {
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
+  }
+
+  if (!followUpInterval) {
+    followUpInterval = setInterval(checkFollowUps, 60000);
   }
 
   state.status = 'connecting';
@@ -140,6 +256,7 @@ export async function startWhatsApp() {
           if (!text) continue;
 
           const contact = upsertContact(jid, msg.pushName);
+          const isNewContact = (contact.messageCount || 0) === 0;
           addLog('msg_in', `${contact.name}: ${text}`, { jid });
 
           if (isBotPaused()) {
@@ -147,6 +264,12 @@ export async function startWhatsApp() {
           }
 
           if (!shouldReplyToContact(contact, isGroup)) {
+            continue;
+          }
+
+          // Check 8-12 hour cooldown after 100+ message goodbye
+          if (contact.cooldownUntil && Date.now() < new Date(contact.cooldownUntil).getTime()) {
+            addLog('info', `مایا در حال استراحت/کار است و فعلاً به ${contact.name} جواب نمی‌دهد.`, { jid });
             continue;
           }
 
@@ -158,21 +281,34 @@ export async function startWhatsApp() {
           try {
             appendMessage(jid, 'user', text);
             const history = getHistory(jid);
-            const systemPrompt = buildSystemPrompt(contact);
-
-            await sock.sendPresenceUpdate('composing', jid);
-            const cfg = getConfig();
-            if (cfg.typingDelayMs > 0) {
-              await new Promise((r) => setTimeout(r, cfg.typingDelayMs));
-            }
+            const isGoodbyeTurn = (contact.sessionMessageCount || 0) >= 100;
+            const systemPrompt = buildSystemPrompt(contact, { isGoodbyeTurn });
 
             const { reply, provider, model } = await generateReply(systemPrompt, history);
+            const { delayMs, modeLabel } = computeHumanDelay(contact, reply, isNewContact);
 
+            await waitWithHumanTyping(jid, delayMs);
             await sock.sendMessage(jid, { text: reply }, { quoted: msg });
             await sock.sendPresenceUpdate('paused', jid);
 
             appendMessage(jid, 'assistant', reply);
-            addLog('msg_out', `ربات به ${contact.name} (${provider}/${model}): ${reply}`, {
+
+            if (isGoodbyeTurn) {
+              const cooldownHours = 8 + Math.random() * 4;
+              const cooldownUntil = new Date(Date.now() + cooldownHours * 3600 * 1000).toISOString();
+              setContactRuntime(jid, {
+                sessionMessageCount: 0,
+                cooldownUntil,
+                needsFollowUp: true,
+              });
+              addLog(
+                'info',
+                `مایا بعد از ۱۰۰+ پیام با ${contact.name} خداحافظی کرد و تا ${cooldownHours.toFixed(1)} ساعت دیگر برمی‌گردد.`,
+                { jid }
+              );
+            }
+
+            addLog('msg_out', `مایا به ${contact.name} [${modeLabel}] (${provider}/${model}): ${reply}`, {
               jid,
             });
           } catch (err) {

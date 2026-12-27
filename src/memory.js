@@ -62,11 +62,25 @@ export function upsertContact(jid, pushName) {
       relationshipMode: cfg.defaultRelationshipMode,
       customPrompt: '',
       messageCount: 0,
+      sessionMessageCount: 0,
+      cooldownUntil: null,
+      needsFollowUp: false,
+      recentDelays: [],
+      randomModeRemaining: 0,
       lastSeen: new Date().toISOString(),
     };
   } else {
     if (pushName && pushName !== phone) {
       store.contacts[jid].name = pushName;
+    }
+    if (store.contacts[jid].sessionMessageCount === undefined) {
+      store.contacts[jid].sessionMessageCount = 0;
+    }
+    if (!Array.isArray(store.contacts[jid].recentDelays)) {
+      store.contacts[jid].recentDelays = [];
+    }
+    if (store.contacts[jid].randomModeRemaining === undefined) {
+      store.contacts[jid].randomModeRemaining = 0;
     }
     store.contacts[jid].lastSeen = new Date().toISOString();
   }
@@ -96,6 +110,24 @@ export function updateContact(jid, patch) {
   return store.contacts[jid];
 }
 
+export function setContactRuntime(jid, patch) {
+  if (!store.contacts[jid]) return null;
+  Object.assign(store.contacts[jid], patch);
+  save();
+  return store.contacts[jid];
+}
+
+export function getFollowUpDueContacts() {
+  const now = Date.now();
+  return Object.values(store.contacts).filter(
+    (c) =>
+      c.needsFollowUp &&
+      c.cooldownUntil &&
+      now >= new Date(c.cooldownUntil).getTime() &&
+      !c.blocked
+  );
+}
+
 export function getHistory(jid) {
   return store.history[jid] || [];
 }
@@ -113,6 +145,7 @@ export function appendMessage(jid, role, content) {
 
   if (role === 'user' && store.contacts[jid]) {
     store.contacts[jid].messageCount = (store.contacts[jid].messageCount || 0) + 1;
+    store.contacts[jid].sessionMessageCount = (store.contacts[jid].sessionMessageCount || 0) + 1;
   }
 
   const maxMsgs = Math.max(4, cfg.maxHistoryMessages);
