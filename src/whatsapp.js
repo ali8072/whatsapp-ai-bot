@@ -35,6 +35,7 @@ let state = {
 let reconnectTimer = null;
 let followUpInterval = null;
 const processingJids = new Set();
+const pendingBuffers = new Map(); // jid -> { texts: string[], lastMsg, timer, isNewContact }
 
 export function getWhatsAppStatus() {
   return { ...state };
@@ -70,9 +71,9 @@ function sleep(ms) {
 /**
  * Computes human-like response delay (ms) and updates anti-pattern state:
  * - New contact (first message): 20,000 ms (20s)
- * - Normal messages: 3,000–10,000 ms based on reply length
+ * - Normal messages: 30,000–50,000 ms (30–50s) based on reply length
  * - If 5 consecutive delays are within 1.5s (1,500 ms) of each other,
- *   the next 5 messages use completely random delays in [3000, 10000] ms.
+ *   the next 5 messages use completely random delays in [30000, 50000] ms.
  */
 function computeHumanDelay(contact, replyText, isNewContact) {
   if (isNewContact) {
@@ -85,14 +86,14 @@ function computeHumanDelay(contact, replyText, isNewContact) {
   let modeLabel;
 
   if (randomModeRemaining > 0) {
-    delayMs = Math.round(3000 + Math.random() * 7000);
+    delayMs = Math.round(30000 + Math.random() * 20000);
     randomModeRemaining -= 1;
     modeLabel = `تصادفی ضدالگو (${(delayMs / 1000).toFixed(1)}s)`;
   } else {
     const len = (replyText || '').length;
-    const base = 3000 + Math.min(7000, Math.round(len * 45));
-    const jitter = Math.round((Math.random() - 0.5) * 800);
-    delayMs = Math.max(3000, Math.min(10000, base + jitter));
+    const base = 30000 + Math.min(20000, Math.round(len * 130));
+    const jitter = Math.round((Math.random() - 0.5) * 2000);
+    delayMs = Math.max(30000, Math.min(50000, base + jitter));
     modeLabel = `بر اساس طول پیام (${(delayMs / 1000).toFixed(1)}s)`;
 
     recentDelays.push(delayMs);
@@ -276,46 +277,71 @@ export async function startWhatsApp() {
           if (processingJids.has(jid)) {
             continue;
           }
-          processingJids.add(jid);
 
-          try {
-            appendMessage(jid, 'user', text);
-            const history = getHistory(jid);
-            const isGoodbyeTurn = (contact.sessionMessageCount || 0) >= 100;
-            const systemPrompt = buildSystemPrompt(contact, { isGoodbyeTurn });
-
-            const { reply, provider, model } = await generateReply(systemPrompt, history);
-            const { delayMs, modeLabel } = computeHumanDelay(contact, reply, isNewContact);
-
-            await waitWithHumanTyping(jid, delayMs);
-            await sock.sendMessage(jid, { text: reply }, { quoted: msg });
-            await sock.sendPresenceUpdate('paused', jid);
-
-            appendMessage(jid, 'assistant', reply);
-
-            if (isGoodbyeTurn) {
-              const cooldownHours = 8 + Math.random() * 4;
-              const cooldownUntil = new Date(Date.now() + cooldownHours * 3600 * 1000).toISOString();
-              setContactRuntime(jid, {
-                sessionMessageCount: 0,
-                cooldownUntil,
-                needsFollowUp: true,
-              });
-              addLog(
-                'info',
-                `مایا بعد از ۱۰۰+ پیام با ${contact.name} خداحافظی کرد و تا ${cooldownHours.toFixed(1)} ساعت دیگر برمی‌گردد.`,
-                { jid }
-              );
-            }
-
-            addLog('msg_out', `مایا به ${contact.name} [${modeLabel}] (${provider}/${model}): ${reply}`, {
-              jid,
+          // Debounce rapid bursts (6s) so consecutive messages are answered in 1 API call
+          const existing = pendingBuffers.get(jid);
+          if (existing) {
+            clearTimeout(existing.timer);
+            existing.texts.push(text);
+            existing.lastMsg = msg;
+          } else {
+            pendingBuffers.set(jid, {
+              texts: [text],
+              lastMsg: msg,
+              isNewContact,
+              timer: null,
             });
-          } catch (err) {
-            addLog('error', `خطا در پاسخ به ${contact.name}: ${err.message}`, { jid });
-          } finally {
-            processingJids.delete(jid);
           }
+
+          const entry = pendingBuffers.get(jid);
+          entry.timer = setTimeout(async () => {
+            pendingBuffers.delete(jid);
+            if (processingJids.has(jid)) return;
+            processingJids.add(jid);
+
+            const combinedText = entry.texts.join('\n');
+            const latestContact = upsertContact(jid, entry.lastMsg.pushName);
+
+            try {
+              appendMessage(jid, 'user', combinedText);
+              const history = getHistory(jid);
+              const isGoodbyeTurn = (latestContact.sessionMessageCount || 0) >= 100;
+              const systemPrompt = buildSystemPrompt(latestContact, { isGoodbyeTurn });
+
+              const { reply, provider, model } = await generateReply(systemPrompt, history);
+              const { delayMs, modeLabel } = computeHumanDelay(latestContact, reply, entry.isNewContact);
+              const adjustedDelay = Math.max(3000, delayMs - 6000);
+
+              await waitWithHumanTyping(jid, adjustedDelay);
+              await sock.sendMessage(jid, { text: reply }, { quoted: entry.lastMsg });
+              await sock.sendPresenceUpdate('paused', jid);
+
+              appendMessage(jid, 'assistant', reply);
+
+              if (isGoodbyeTurn) {
+                const cooldownHours = 8 + Math.random() * 4;
+                const cooldownUntil = new Date(Date.now() + cooldownHours * 3600 * 1000).toISOString();
+                setContactRuntime(jid, {
+                  sessionMessageCount: 0,
+                  cooldownUntil,
+                  needsFollowUp: true,
+                });
+                addLog(
+                  'info',
+                  `مایا بعد از ۱۰۰+ پیام با ${latestContact.name} خداحافظی کرد و تا ${cooldownHours.toFixed(1)} ساعت دیگر برمی‌گردد.`,
+                  { jid }
+                );
+              }
+
+              addLog('msg_out', `مایا به ${latestContact.name} [${modeLabel}] (${provider}/${model}): ${reply}`, {
+                jid,
+              });
+            } catch (err) {
+              addLog('error', `خطا در پاسخ به ${latestContact.name}: ${err.message}`, { jid });
+            } finally {
+              processingJids.delete(jid);
+            }
+          }, 6000);
         } catch (err) {
           addLog('error', `خطا در پردازش پیام: ${err.message}`);
         }

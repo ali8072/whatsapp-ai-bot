@@ -89,18 +89,23 @@ export function getConfiguredProviders() {
   const providers = [];
 
   if (keys.gemini) {
-    providers.push({
-      id: 'gemini',
-      name: 'Google Gemini',
-      model: keys.geminiModel,
-      run: (systemPrompt, messages) =>
-        callGemini({
-          apiKey: keys.gemini,
-          model: keys.geminiModel,
-          systemPrompt,
-          messages,
-        }),
-    });
+    const geminiModels = Array.from(
+      new Set([keys.geminiModel, 'gemini-2.5-flash-lite', 'gemma-3-27b-it'].filter(Boolean))
+    );
+    for (const gm of geminiModels) {
+      providers.push({
+        id: gm === keys.geminiModel ? 'gemini' : `gemini-${gm}`,
+        name: `Google Gemini (${gm})`,
+        model: gm,
+        run: (systemPrompt, messages) =>
+          callGemini({
+            apiKey: keys.gemini,
+            model: gm,
+            systemPrompt,
+            messages,
+          }),
+      });
+    }
   }
 
   if (keys.groq) {
@@ -191,6 +196,22 @@ export function getConfiguredProviders() {
         }),
     });
   }
+
+  // Zero-key free fallback so the bot never stops if keyed providers hit 429
+  providers.push({
+    id: 'pollinations',
+    name: 'Pollinations Free Fallback',
+    model: 'openai',
+    run: (systemPrompt, messages) =>
+      callOpenAICompatible({
+        name: 'Pollinations',
+        url: 'https://text.pollinations.ai/openai',
+        apiKey: '',
+        model: 'openai',
+        systemPrompt,
+        messages,
+      }),
+  });
 
   return providers;
 }
