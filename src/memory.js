@@ -4,6 +4,7 @@ import { ROOT_DIR, getConfig } from './config.js';
 
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
+const PHOTO_PATH = path.join(DATA_DIR, 'maya-photo.json');
 
 let store = {
   contacts: {},
@@ -67,6 +68,7 @@ export function upsertContact(jid, pushName) {
       needsFollowUp: false,
       recentDelays: [],
       randomModeRemaining: 0,
+      photoSent: false,
       lastSeen: new Date().toISOString(),
     };
   } else {
@@ -177,4 +179,44 @@ export function addLog(level, message, meta = {}) {
 
 export function getLogs() {
   return store.logs;
+}
+
+export function saveMayaPhoto(dataUrl, fileName = 'maya.jpg') {
+  const match = String(dataUrl || '').match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+  if (!match) {
+    throw new Error('فرمت عکس نامعتبر است. فقط JPG، PNG یا WEBP مجاز است.');
+  }
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const payload = {
+    mimeType: match[1].toLowerCase(),
+    base64: match[2],
+    fileName,
+    updatedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(PHOTO_PATH, JSON.stringify(payload), 'utf8');
+  return { mimeType: payload.mimeType, fileName: payload.fileName, updatedAt: payload.updatedAt };
+}
+
+export function getMayaPhoto() {
+  if (!fs.existsSync(PHOTO_PATH)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(PHOTO_PATH, 'utf8'));
+    if (!parsed?.base64 || !parsed?.mimeType) return null;
+    return {
+      mimeType: parsed.mimeType,
+      buffer: Buffer.from(parsed.base64, 'base64'),
+      fileName: parsed.fileName || 'maya.jpg',
+      updatedAt: parsed.updatedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function deleteMayaPhoto() {
+  if (fs.existsSync(PHOTO_PATH)) {
+    fs.unlinkSync(PHOTO_PATH);
+  }
 }

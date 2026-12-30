@@ -19,6 +19,7 @@ import {
   isBotPaused,
   setContactRuntime,
   getFollowUpDueContacts,
+  getMayaPhoto,
 } from './memory.js';
 import { buildSystemPrompt } from './persona.js';
 import { generateReply } from './llm.js';
@@ -66,6 +67,17 @@ function shouldReplyToContact(contact, isGroup) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function detectMediaRequest(text) {
+  const t = String(text || '').toLowerCase();
+  const asksForVoice =
+    /\b(voice|voice\s*note|voicenote|voice\s*message|audio|vn|hear\s+your\s+voice|hear\s+ur\s+voice|record\s+a)\b/i.test(t) ||
+    /(ویس|صداتو|صدات|صدا\s*بفرست)/.test(t);
+  const asksForPhoto =
+    /\b(pic|pics|picture|pictures|photo|photos|selfie|selfies|snap|snaps|show\s+me\s+you|what\s+do\s+you\s+look\s+like|your\s+face|ur\s+face)\b/i.test(t) ||
+    /(عکس|سلفی|تصویر)/.test(t);
+  return { asksForVoice, asksForPhoto };
 }
 
 /**
@@ -306,14 +318,37 @@ export async function startWhatsApp() {
               appendMessage(jid, 'user', combinedText);
               const history = getHistory(jid);
               const isGoodbyeTurn = (latestContact.sessionMessageCount || 0) >= 100;
-              const systemPrompt = buildSystemPrompt(latestContact, { isGoodbyeTurn });
+              const { asksForVoice, asksForPhoto } = detectMediaRequest(combinedText);
+              const mayaPhoto = asksForPhoto ? getMayaPhoto() : null;
+              const isSendingPhoto = Boolean(asksForPhoto && mayaPhoto && !latestContact.photoSent);
+              const alreadySentPhoto = Boolean(asksForPhoto && latestContact.photoSent);
+              const noPhotoConfigured = Boolean(asksForPhoto && !mayaPhoto && !latestContact.photoSent);
+
+              const systemPrompt = buildSystemPrompt(latestContact, {
+                isGoodbyeTurn,
+                asksForVoice,
+                isSendingPhoto,
+                alreadySentPhoto,
+                noPhotoConfigured,
+              });
 
               const { reply, provider, model } = await generateReply(systemPrompt, history);
               const { delayMs, modeLabel } = computeHumanDelay(latestContact, reply, entry.isNewContact);
               const adjustedDelay = Math.max(3000, delayMs - 6000);
 
               await waitWithHumanTyping(jid, adjustedDelay);
-              await sock.sendMessage(jid, { text: reply }, { quoted: entry.lastMsg });
+
+              if (isSendingPhoto) {
+                await sock.sendMessage(
+                  jid,
+                  { image: mayaPhoto.buffer, mimetype: mayaPhoto.mimeType, caption: reply },
+                  { quoted: entry.lastMsg }
+                );
+                setContactRuntime(jid, { photoSent: true });
+                addLog('info', `عکس مایا برای اولین و آخرین بار برای ${latestContact.name} ارسال شد.`, { jid });
+              } else {
+                await sock.sendMessage(jid, { text: reply }, { quoted: entry.lastMsg });
+              }
               await sock.sendPresenceUpdate('paused', jid);
 
               appendMessage(jid, 'assistant', reply);

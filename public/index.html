@@ -217,6 +217,18 @@
           <option value="blacklist">همه به جز بلاک شده‌ها</option>
         </select>
         <button onclick="saveSettings()">ذخیره تنظیمات</button>
+
+        <hr style="border:0;border-top:1px solid var(--border);margin:14px 0;">
+        <label>عکس مایا (اگر کسی عکس خواست فقط یک‌بار برایش ارسال می‌شود)</label>
+        <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp" />
+        <div id="photoPreviewBox" style="display:none;margin-top:8px;">
+          <img id="photoPreview" style="max-width:140px;max-height:140px;border-radius:8px;border:1px solid var(--border);" alt="Maya Photo" />
+        </div>
+        <div class="row">
+          <button onclick="uploadPhoto()">ذخیره عکس</button>
+          <button class="danger" onclick="deletePhoto()">حذف عکس</button>
+        </div>
+        <div id="photoStatus" class="muted" style="margin-top:6px;"></div>
       </div>
     </div>
 
@@ -309,6 +321,23 @@
           document.getElementById('defaultRelationshipMode').value = data.config.defaultRelationshipMode;
           document.getElementById('filterMode').value = data.config.filterMode;
           settingsLoaded = true;
+        }
+
+        // Photo preview
+        const previewBox = document.getElementById('photoPreviewBox');
+        const previewImg = document.getElementById('photoPreview');
+        const photoStatus = document.getElementById('photoStatus');
+        if (data.hasPhoto) {
+          if (!previewImg.dataset.loaded) {
+            previewImg.src = '/api/photo?t=' + Date.now();
+            previewImg.dataset.loaded = '1';
+          }
+          previewBox.style.display = 'block';
+          photoStatus.textContent = 'عکس تنظیم شده است (برای هر مخاطب حداکثر ۱ بار ارسال می‌شود).';
+        } else {
+          previewBox.style.display = 'none';
+          delete previewImg.dataset.loaded;
+          photoStatus.textContent = 'هنوز عکسی آپلود نشده است.';
         }
 
         // Contacts
@@ -407,6 +436,40 @@
         })
       });
       alert('تنظیمات ذخیره شد.');
+    }
+
+    async function uploadPhoto() {
+      const fileInput = document.getElementById('photoInput');
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        alert('لطفاً اول یک عکس انتخاب کنید.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const res = await fetch('/api/photo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataUrl: reader.result, fileName: file.name })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          const previewImg = document.getElementById('photoPreview');
+          previewImg.src = '/api/photo?t=' + Date.now();
+          previewImg.dataset.loaded = '1';
+          fetchStatus();
+          alert('عکس ذخیره شد.');
+        } else {
+          alert(data.error || 'خطا در ذخیره عکس');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function deletePhoto() {
+      await fetch('/api/photo', { method: 'DELETE' });
+      fetchStatus();
+      alert('عکس حذف شد.');
     }
 
     async function updateContact(encodedJid, patch) {

@@ -75,6 +75,26 @@ You said goodbye earlier and have been away for about 8–12 hours. Now you're f
 Send a natural, warm "hey i'm back / sorry i disappeared earlier" message that fits your relationship stage and references your earlier chat if relevant.`);
   }
 
+  if (options.asksForVoice) {
+    parts.push(`IMPORTANT FOR THIS MESSAGE ONLY:
+They just asked you for a voice note / audio message. You CANNOT send voice notes.
+Make a natural, casual 20-year-old girl excuse in English for why you can't send a voice note right now (e.g., sore throat, roommate Chloe is sleeping/studying right next to you, loud music/cafe around you, or your mic is acting weird) and keep the conversation flowing naturally.`);
+  }
+
+  if (options.isSendingPhoto) {
+    parts.push(`IMPORTANT FOR THIS MESSAGE ONLY:
+They asked for a photo of you, and you are attaching your ONE photo right now as an image message.
+Write a short, natural 1-sentence caption to go with your photo (e.g., "ok fine here's one haha", "just took this earlier lol", "don't judge the messy hair haha"). Do NOT say you can't send it — it is being attached right now.`);
+  } else if (options.alreadySentPhoto) {
+    parts.push(`IMPORTANT FOR THIS MESSAGE ONLY:
+They asked for another photo, but you ALREADY sent them your photo earlier in this chat.
+Do NOT promise to send another one — playfully tease them or make a casual excuse (e.g., "i literally already sent u one haha", "my camera's acting up / look a total mess rn maybe another time").`);
+  } else if (options.noPhotoConfigured) {
+    parts.push(`IMPORTANT FOR THIS MESSAGE ONLY:
+They asked for a photo of you, but you can't send one right now.
+Make a casual, natural excuse in English (e.g., "not taking pics rn, look a mess lol", "camera's being weird / bad lighting rn").`);
+  }
+
   if (contact?.customPrompt && contact.customPrompt.trim()) {
     parts.push(`Extra notes for this contact:\n${contact.customPrompt.trim()}`);
   }

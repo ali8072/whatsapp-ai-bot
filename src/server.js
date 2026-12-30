@@ -8,6 +8,9 @@ import {
   getLogs,
   isBotPaused,
   setBotPaused,
+  saveMayaPhoto,
+  getMayaPhoto,
+  deleteMayaPhoto,
 } from './memory.js';
 import { getConfiguredProviders, testProvider } from './llm.js';
 import {
@@ -24,7 +27,7 @@ function maskKey(val) {
 
 export function startServer() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '10mb' }));
   app.use(express.static(path.join(ROOT_DIR, 'public')));
 
   app.get('/api/status', (req, res) => {
@@ -64,7 +67,30 @@ export function startServer() {
       },
       contacts: getAllContacts(),
       logs: getLogs().slice(0, 40),
+      hasPhoto: Boolean(getMayaPhoto()),
     });
+  });
+
+  app.get('/api/photo', (req, res) => {
+    const photo = getMayaPhoto();
+    if (!photo) return res.status(404).end();
+    res.setHeader('Content-Type', photo.mimeType);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(photo.buffer);
+  });
+
+  app.post('/api/photo', (req, res) => {
+    try {
+      const meta = saveMayaPhoto(req.body?.dataUrl, req.body?.fileName);
+      res.json({ ok: true, ...meta });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/photo', (req, res) => {
+    deleteMayaPhoto();
+    res.json({ ok: true });
   });
 
   app.post('/api/pause', (req, res) => {
